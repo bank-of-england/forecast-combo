@@ -515,6 +515,9 @@ class ForecastCombo:
             variable and horizon. Defaults to ``True``.
         print_warning : bool
             Whether to display fitting warnings. Defaults to ``True``.
+        _trim : TrimSpec | None
+            Internal: MSE-rank trimming applied to this fit, set from
+            ``ComboSpec.trim`` when fitting a hierarchy. Do not pass directly.
 
         Returns
         -------

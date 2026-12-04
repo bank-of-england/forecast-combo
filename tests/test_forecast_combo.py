@@ -743,26 +743,26 @@ def _run_n_obs_loop(n_dates, method, window_size=None):
 
 def test_weights_report_n_obs_and_fitted_on_skipped_vintage():
     """A vintage with no training history is skipped and reports zero observations."""
-    list_weights, _ = _run_n_obs_loop(n_dates=1, method="rmse")
+    list_weights, _, _ = _run_n_obs_loop(n_dates=1, method="rmse")
 
     assert list_weights
     assert all(row["n_obs"] == 0 and row["fitted"] is False for row in list_weights)
 
 
 def test_weights_n_obs_counts_training_history():
-    list_weights, _ = _run_n_obs_loop(n_dates=6, method="rmse")
+    list_weights, _, _ = _run_n_obs_loop(n_dates=6, method="rmse")
 
     assert all(row["fitted"] is True and row["n_obs"] == 5 for row in list_weights)
 
 
 def test_weights_n_obs_respects_window_size():
-    list_weights, _ = _run_n_obs_loop(n_dates=6, method="rmse", window_size=3)
+    list_weights, _, _ = _run_n_obs_loop(n_dates=6, method="rmse", window_size=3)
 
     assert all(row["fitted"] is True and row["n_obs"] == 3 for row in list_weights)
 
 
 def test_weights_n_obs_is_filled_for_average():
-    list_weights, _ = _run_n_obs_loop(n_dates=6, method="average", window_size=3)
+    list_weights, _, _ = _run_n_obs_loop(n_dates=6, method="average", window_size=3)
 
     assert all(row["n_obs"] == 3 and row["fitted"] is True for row in list_weights)
 

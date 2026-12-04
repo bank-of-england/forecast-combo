@@ -433,6 +433,7 @@ def test_failed_mixed_hierarchy_restores_state(monkeypatch):
     combo.forecast_data = type("Data", (), {"forecasts": pd.DataFrame({"unique_id": ["raw"]})})()
     combo.forecast_data.copy = lambda: combo.forecast_data
     combo.weights = pd.DataFrame({"weight": [1.0]})
+    combo.trimming = pd.DataFrame()
     combo._combo_unique_ids = {}
     combo._combo_labels = {}
     combo._combo_identities = {}

@@ -8,6 +8,7 @@ from .forecast_combo import (
     get_weights,
     validate_spec_graph,
 )
+from .trimming import TrimSpec
 from .utils import create_period_filter
 
 _PLOT_FUNCTIONS = frozenset(
@@ -34,6 +35,7 @@ def __getattr__(name):
 __all__ = [
     "ForecastCombo",
     "ComboSpec",
+    "TrimSpec",
     "get_weights",
     "validate_spec_graph",
     "SUPPORTED_METHODS",

@@ -9,8 +9,10 @@ from .static_combinations import (
     mse_weights,
     rmse_weights,
 )
+from .trimming import trim_by_mse
 
 __all__ = [
+    "trim_by_mse",
     "average",
     "least_squares",
     "constrained_least_squares",

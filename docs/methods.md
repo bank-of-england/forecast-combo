@@ -448,3 +448,51 @@ then use those results as input sources.
     Earlier versions used `combo.fit_hierarchical()` with an ordered list of
     specifications. This still works but is deprecated;
     pass a nested `ComboSpec` to `fit(sources=...)` instead.
+
+---
+
+## Trimming
+
+Set `trim=TrimSpec(...)` on a first-stage `ComboSpec` to drop the worst models
+before combining. For each estimation vintage, variable and horizon, the models
+are ranked by MSE on the same training sample the weighting method uses (after
+`period_filter`, `window_size` and `discount_param`). With `M` models available,
+the best
+
+```
+min(M, max(min_models_keep, ceil(keep_pct * M)))
+```
+
+are kept. `TrimSpec()` defaults to `min_models_keep=1` and `keep_pct=0.5`, so
+five models keep three. Ties are broken by the order of `sources`.
+
+```python
+import forecast_evaluation as fe
+
+from forecast_combo import ComboSpec, ForecastCombo, TrimSpec
+
+forecast_data = fe.ForecastData(load_fer=True)
+
+trimmed = ComboSpec(
+    name="trimmed",
+    sources=["mpr", "baseline ar(p) model", "bvar unconditional"],
+    method="average",
+    trim=TrimSpec(min_models_keep=2, keep_pct=0.5),
+)
+top = ComboSpec(name="top", sources=[trimmed, "compass conditional"], method="rmse")
+
+combo = ForecastCombo(forecast_data)
+combo.fit(sources=top, variables=["gdpkp"], training_start="2022-01-01")
+print(combo.trimming.head())
+```
+
+`fit()` prints, per variable and horizon, the models kept and trimmed at the
+latest vintage and how often each model was kept. `combo.trimming` stores one
+row per model, vintage, variable and horizon with its MSE, rank and `kept` flag.
+Trimmed models are absent from `combo.weights` for that vintage and horizon.
+
+!!! note "First stage only"
+
+    `trim` is accepted only on nodes whose sources are all raw models and
+    that feed a later stage. A final-stage or non-leaf node raises `ValueError`.
+    Trimming is not available through `fit_hierarchical()`.

@@ -54,7 +54,7 @@ def test_forecast_combo_fit_runs(fer_data):
 
 def test_fit_raises_clear_error_when_no_combined_forecasts_are_produced(monkeypatch, fer_data):
     """An empty estimation result raises the explanatory fit error."""
-    monkeypatch.setattr(forecast_combo_module, "_estimation_loop", lambda **kwargs: ([], []))
+    monkeypatch.setattr(forecast_combo_module, "_estimation_loop", lambda **kwargs: ([], [], []))
     combo = ForecastCombo(forecast_data=fer_data.copy())
 
     with pytest.raises(ValueError, match="No combined forecasts were fitted successfully"):
@@ -66,7 +66,7 @@ def test_fit_raises_clear_error_when_combined_forecasts_are_all_nan(monkeypatch,
     monkeypatch.setattr(
         forecast_combo_module,
         "_estimation_loop",
-        lambda **kwargs: ([], [{"value": np.nan}]),
+        lambda **kwargs: ([], [{"value": np.nan}], []),
     )
     combo = ForecastCombo(forecast_data=fer_data.copy())
 
@@ -667,7 +667,7 @@ def _run_partial_source_loop(sources=("a", "b"), merged_data=None, **overrides):
 
 def test_allow_partial_sources_defaults_to_fitting_available_sources():
     """Partial-source mode drops missing sources and completes the fit."""
-    list_weights, list_combined_forecasts = _run_partial_source_loop()
+    list_weights, list_combined_forecasts, _ = _run_partial_source_loop()
 
     assert list_combined_forecasts, "Expected a combined forecast from the available source"
     assert {row["model"] for row in list_weights} == {"a"}
@@ -675,7 +675,7 @@ def test_allow_partial_sources_defaults_to_fitting_available_sources():
 
 def test_allow_partial_sources_uses_sources_available_at_target():
     """A historical source missing at the target is omitted in partial mode."""
-    list_weights, list_combined_forecasts = _run_partial_source_loop(
+    list_weights, list_combined_forecasts, _ = _run_partial_source_loop(
         merged_data=_partial_source_missing_at_target_merged_data()
     )
 
@@ -702,7 +702,7 @@ def test_allow_partial_sources_false_raises_on_missing_source():
 
 def test_allow_partial_sources_false_allows_complete_fit():
     """Strict mode accepts a fit when every requested source is present."""
-    _, list_combined_forecasts = _run_partial_source_loop(sources=("a",), allow_partial_sources=False)
+    _, list_combined_forecasts, _ = _run_partial_source_loop(sources=("a",), allow_partial_sources=False)
 
     assert list_combined_forecasts
 
@@ -743,26 +743,26 @@ def _run_n_obs_loop(n_dates, method, window_size=None):
 
 def test_weights_report_n_obs_and_fitted_on_skipped_vintage():
     """A vintage with no training history is skipped and reports zero observations."""
-    list_weights, _ = _run_n_obs_loop(n_dates=1, method="rmse")
+    list_weights, _, _ = _run_n_obs_loop(n_dates=1, method="rmse")
 
     assert list_weights
     assert all(row["n_obs"] == 0 and row["fitted"] is False for row in list_weights)
 
 
 def test_weights_n_obs_counts_training_history():
-    list_weights, _ = _run_n_obs_loop(n_dates=6, method="rmse")
+    list_weights, _, _ = _run_n_obs_loop(n_dates=6, method="rmse")
 
     assert all(row["fitted"] is True and row["n_obs"] == 5 for row in list_weights)
 
 
 def test_weights_n_obs_respects_window_size():
-    list_weights, _ = _run_n_obs_loop(n_dates=6, method="rmse", window_size=3)
+    list_weights, _, _ = _run_n_obs_loop(n_dates=6, method="rmse", window_size=3)
 
     assert all(row["fitted"] is True and row["n_obs"] == 3 for row in list_weights)
 
 
 def test_weights_n_obs_is_filled_for_average():
-    list_weights, _ = _run_n_obs_loop(n_dates=6, method="average", window_size=3)
+    list_weights, _, _ = _run_n_obs_loop(n_dates=6, method="average", window_size=3)
 
     assert all(row["n_obs"] == 3 and row["fitted"] is True for row in list_weights)
 

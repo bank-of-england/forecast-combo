@@ -14,6 +14,11 @@ This script writes the API manifest from each package's `__all__` declaration. Z
       show_source: false
       show_root_heading: true
 
+::: forecast_combo.TrimSpec
+    options:
+      show_source: false
+      show_root_heading: true
+
 ::: forecast_combo.get_weights
     options:
       show_source: false
@@ -35,6 +40,11 @@ This script writes the API manifest from each package's `__all__` declaration. Z
       show_root_heading: true
 
 ## Weighting methods
+
+::: forecast_combo.combinations.trim_by_mse
+    options:
+      show_source: false
+      show_root_heading: true
 
 ::: forecast_combo.combinations.average
     options:

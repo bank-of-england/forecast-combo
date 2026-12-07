@@ -55,12 +55,11 @@ dashboard = [
     "shiny",
 ]
 
-# ``dev`` is the full contributor set: tooling plus everything the quality
-# checks need, so ``pip install -e ".[dev]"`` is all that is required.
+# Tools and extras for local development and Git hooks.
 dev = [
     "forecast-combo[dashboard,docs]",
     "conventional-pre-commit>=4.4.0",
-    "pre_commit",
+    "pre-commit>=3.2",
     "pydoclint",
     "pytest",
     "pytest-xdist", # Run tests in parallel with pytest -n auto.

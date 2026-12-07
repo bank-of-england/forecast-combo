@@ -14,6 +14,7 @@ from forecast_combo._validation import (
     validate_k,
     validate_window_size,
 )
+from forecast_combo.trimming import TrimSpec
 
 if TYPE_CHECKING:
     pass
@@ -39,6 +40,7 @@ def _combo_config(
     discount_param: float,
     training_start,
     training_end,
+    trim: "TrimSpec | None" = None,
 ) -> tuple:
     """Build a hashable tuple that identifies a fit configuration."""
     periods = tuple(sorted(str(period) for period in period_filter)) if period_filter else ()
@@ -51,6 +53,7 @@ def _combo_config(
         discount_param,
         pd.Timestamp(training_start),
         pd.Timestamp(training_end),
+        trim,
     )
 
 
@@ -107,6 +110,12 @@ def _validate_bool(value, name: str) -> None:
         raise TypeError(f"{name} must be a bool, got {type(value).__name__}")
 
 
+def _validate_trim(trim: TrimSpec | None, name: str = "trim") -> None:
+    """Check an optional trimming rule."""
+    if trim is not None and not isinstance(trim, TrimSpec):
+        raise TypeError(f"{name} must be a TrimSpec or None, got {type(trim).__name__}")
+
+
 def _validate_label(label: str | None) -> None:
     """Check an optional combination label."""
     if label is None:
@@ -143,14 +152,31 @@ def _period_filter_label(period_filter: list | None) -> str | None:
 
 def _default_combo_label(config: tuple) -> str:
     """Build a readable label from a fit configuration."""
-    sources, metric, k, periods, window_size, discount_param, training_start, training_end = config
+    sources, metric, k, periods, window_size, discount_param, training_start, training_end, trim = config
     window_label = "all" if window_size is None else str(window_size)
     period_label = ", ".join(periods) if periods else "none"
-    return (
+    label = (
         f"sources=[{', '.join(sources)}] metric={metric} k={k} "
         f"training={training_start.date()}..{training_end.date()} "
         f"window={window_label} discount={discount_param:g} excluded={period_label}"
     )
+    return f"{label} trim={trim}" if trim is not None else label
+
+
+def _print_trimming_summary(trimming: pd.DataFrame, node: str) -> None:
+    """Print which models were trimmed and which remain for one node."""
+    print(f"Trimming for '{node}' (keep rate = share of vintages each model was kept):")
+    for (variable, horizon), group in trimming.groupby(["variable", "horizon"], sort=True):
+        latest = group[group["vintage_date"] == group["vintage_date"].max()]
+        kept = latest.loc[latest["kept"], "model"].tolist()
+        trimmed = latest.loc[~latest["kept"], "model"].tolist()
+        rates = group.groupby("model", sort=False)["kept"].mean()
+        rates_text = ", ".join(f"{model} {rate:.0%}" for model, rate in rates.items())
+        print(
+            f"  {variable}, horizon {horizon}: latest vintage "
+            f"{pd.Timestamp(latest['vintage_date'].iloc[0]).date()} kept={kept} trimmed={trimmed}; "
+            f"keep rate: {rates_text}"
+        )
 
 
 @dataclass
@@ -193,6 +219,9 @@ class ComboSpec:
         ``ValueError`` instead. Defaults to ``True``.
     print_warning : bool
         Whether to surface warnings during fitting. Defaults to ``True``.
+    trim : TrimSpec | None
+        Keep the sources with the lowest training mean squared error (MSE) for
+        each variable, horizon and vintage. ``None`` keeps all available sources.
 
     Examples
     --------
@@ -222,6 +251,7 @@ class ComboSpec:
     discount_param: float = 1.0
     allow_partial_sources: bool = True
     print_warning: bool = True
+    trim: "TrimSpec | None" = None
 
     def __post_init__(self) -> None:
         """Check the specification when the object is created."""
@@ -367,6 +397,7 @@ def _validate_combo_spec(spec: ComboSpec) -> None:
         raise TypeError("period_filter must be a string or a list-like collection of periods")
     _validate_bool(spec.allow_partial_sources, "allow_partial_sources")
     _validate_bool(spec.print_warning, "print_warning")
+    _validate_trim(spec.trim, f"ComboSpec '{spec.name}' trim")
 
 
 class ForecastCombo:
@@ -404,6 +435,8 @@ class ForecastCombo:
 
         self.forecast_data = forecast_data.copy()
         self.weights = pd.DataFrame()
+        # One row per model, vintage, variable and horizon ranked by trimming.
+        self.trimming = pd.DataFrame()
         # Map each fitted specification to its output series identifier.
         self._combo_unique_ids: dict[str, str] = {}
         # Map each label to its configuration and reject conflicting reuse.
@@ -429,6 +462,8 @@ class ForecastCombo:
         automatic_labelling: bool = False,
         allow_partial_sources: bool = True,
         print_warning: bool = True,
+        *,
+        trim: TrimSpec | None = None,
     ) -> "ForecastCombo":
         """Fit one or more forecast combinations.
 
@@ -471,6 +506,9 @@ class ForecastCombo:
             variable and horizon. Defaults to ``True``.
         print_warning : bool
             Whether to display fitting warnings. Defaults to ``True``.
+        trim : TrimSpec | None
+            Keep the sources with the lowest training MSE. ``None`` keeps all
+            available sources. A single ``ComboSpec`` uses its own ``trim`` setting.
 
         Returns
         -------
@@ -509,6 +547,7 @@ class ForecastCombo:
             automatic_labelling=automatic_labelling,
             allow_partial_sources=allow_partial_sources,
             print_warning=print_warning,
+            trim=trim,
         )
 
         # Handle a list that mixes source names and nested specifications.
@@ -532,6 +571,7 @@ class ForecastCombo:
                 automatic_labelling=automatic_labelling,
                 allow_partial_sources=allow_partial_sources,
                 print_warning=print_warning,
+                trim=trim,
             )
 
         # Validate a plain list of source names.
@@ -678,7 +718,7 @@ class ForecastCombo:
         ]
         training_vintages = np.sort(training_vintages)
 
-        list_weights, list_combined_forecasts = _estimation_loop(
+        list_weights, list_combined_forecasts, list_trimming = _estimation_loop(
             merged_data=merged_data,
             training_vintages=training_vintages,
             freq=freq,
@@ -692,6 +732,7 @@ class ForecastCombo:
             allow_partial_sources=allow_partial_sources,
             print_warning=print_warning,
             label=label,
+            trim=trim,
         )
         # Store the combined forecasts from this fit.
         self._combined_forecasts = pd.DataFrame(list_combined_forecasts)
@@ -717,6 +758,7 @@ class ForecastCombo:
             discount_param=discount_param,
             training_start=training_start,
             training_end=training_end,
+            trim=trim,
         )
         combo_label = label if label is not None else _default_combo_label(config)
 
@@ -735,6 +777,8 @@ class ForecastCombo:
             "estimation_window_size": window_size,
             "period_filter": _period_filter_label(period_filter),
         }
+        if trim is not None:
+            combo_metadata["trim"] = str(trim)
 
         # Add metadata to the weights table.
         df_weights = pd.DataFrame(list_weights)
@@ -777,6 +821,12 @@ class ForecastCombo:
 
         # Append this fit's weights to the accumulated table.
         self.weights = pd.concat([self.weights, df_weights], ignore_index=True)
+
+        if list_trimming:
+            df_trimming = pd.DataFrame(list_trimming)
+            df_trimming["combo_label"] = combo_label
+            self.trimming = pd.concat([self.trimming, df_trimming], ignore_index=True)
+            _print_trimming_summary(df_trimming, label if label is not None else combo_label)
         return self
 
     def _check_combo_identity_conflicts(self, config: tuple, extra_id: list[str]) -> None:
@@ -828,6 +878,7 @@ class ForecastCombo:
         automatic_labelling,
         allow_partial_sources,
         print_warning,
+        trim: TrimSpec | None,
     ) -> None:
         """Check fit options before changing forecast data."""
         methods = [method] if isinstance(method, str) else method
@@ -859,6 +910,7 @@ class ForecastCombo:
         _validate_bool(automatic_labelling, "automatic_labelling")
         _validate_bool(allow_partial_sources, "allow_partial_sources")
         _validate_bool(print_warning, "print_warning")
+        _validate_trim(trim)
 
     # ------------------------------------------------------------------
     # Internal helpers for ComboSpec-based fitting
@@ -880,6 +932,7 @@ class ForecastCombo:
             label=spec.name,
             allow_partial_sources=spec.allow_partial_sources,
             print_warning=spec.print_warning,
+            trim=spec.trim,
         )
         self._register_combo_unique_id(spec.name)
 
@@ -905,6 +958,7 @@ class ForecastCombo:
         """Restore mutable fit state when a hierarchical fit fails."""
         forecast_data = self.forecast_data.copy()
         weights = self.weights.copy()
+        trimming = self.trimming.copy()
         combo_unique_ids = self._combo_unique_ids.copy()
         combo_labels = self._combo_labels.copy()
         combo_identities = self._combo_identities.copy()
@@ -915,6 +969,7 @@ class ForecastCombo:
         except Exception:
             self.forecast_data = forecast_data
             self.weights = weights
+            self.trimming = trimming
             self._combo_unique_ids = combo_unique_ids
             self._combo_labels = combo_labels
             self._combo_identities = combo_identities
@@ -950,6 +1005,7 @@ class ForecastCombo:
         automatic_labelling: bool = False,
         allow_partial_sources: bool = True,
         print_warning: bool = True,
+        trim: TrimSpec | None = None,
     ) -> "ForecastCombo":
         """Fit nested specifications and a mixed top-level source list."""
         # Validate the graph once so shared children receive one fit.
@@ -979,6 +1035,7 @@ class ForecastCombo:
                 automatic_labelling=automatic_labelling,
                 allow_partial_sources=allow_partial_sources,
                 print_warning=print_warning,
+                trim=trim,
             )
 
     def fit_hierarchical(
@@ -1151,7 +1208,8 @@ def _estimation_loop(
     print_warning: bool,
     label: str | None = None,
     allow_partial_sources: bool = True,
-) -> tuple[list, list]:
+    trim: "TrimSpec | None" = None,
+) -> tuple[list, list, list]:
     """Fit combination models for the supplied training vintages.
 
     Parameters
@@ -1182,11 +1240,14 @@ def _estimation_loop(
         Optional progress-bar label.
     allow_partial_sources : bool
         Whether to fit using only available sources.
+    trim : TrimSpec | None
+        Rule for selecting sources by training MSE.
 
     Returns
     -------
-    tuple[list, list]
-        Lists of weight records and combined-forecast records.
+    tuple[list, list, list]
+        Lists of weight records, combined-forecast records and trimming
+        records.
 
     Raises
     ------
@@ -1195,6 +1256,7 @@ def _estimation_loop(
     """
     list_weights = []
     list_combined_forecasts = []
+    list_trimming = []
     warned_missing: set[tuple] = set()
     warned_no_forecasts: set[tuple] = set()
     warned_single_source: set[tuple] = set()
@@ -1338,6 +1400,32 @@ def _estimation_loop(
                     warned_single_source.add(single_key)
                     warnings.warn(f"Only 1 source available for variable '{variable}', horizon {horizon}.")
 
+            if trim is not None and len(available_sources) > 1:
+                if len(y_train) > 0:
+                    kept, mse, rank = combos.trim_by_mse(X_train, y_train, trim, window_size, discount_param)
+                else:
+                    # Nothing to rank on, so every source is kept.
+                    kept = np.ones(len(available_sources), dtype=bool)
+                    mse = rank = np.full(len(available_sources), np.nan)
+                for model_name, model_kept, model_mse, model_rank in zip(available_sources, kept, mse, rank):
+                    list_trimming.append(
+                        {
+                            "date": forecast_date,
+                            "vintage_date": vintage,
+                            "variable": variable,
+                            "frequency": freq,
+                            "horizon": horizon,
+                            "model": model_name,
+                            "mse": model_mse,
+                            "rank": model_rank,
+                            "kept": bool(model_kept),
+                        }
+                    )
+                X_train = X_train[:, kept]
+                X_forecast = X_forecast[:, kept]
+                X = X.loc[:, kept]
+                available_sources = [name for name, keep in zip(available_sources, kept) if keep]
+
             # Fit each combination method
             for method in methods:
                 # Effective sample size after the rolling window has been applied,
@@ -1419,7 +1507,7 @@ def _estimation_loop(
                     }
                 )
 
-    return list_weights, list_combined_forecasts
+    return list_weights, list_combined_forecasts, list_trimming
 
 
 def example_usage():

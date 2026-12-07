@@ -448,3 +448,42 @@ then use those results as input sources.
     Earlier versions used `combo.fit_hierarchical()` with an ordered list of
     specifications. This still works but is deprecated;
     pass a nested `ComboSpec` to `fit(sources=...)` instead.
+
+---
+
+## Trimming
+
+Set `trim` on a `ComboSpec` to keep the sources with the lowest mean squared
+error (MSE). For each variable, horizon and estimation vintage, `fit()` ranks
+the sources using `period_filter`, `window_size` and `discount_param`.
+Ties follow the order of `sources`.
+
+`keep_pct` sets the fraction of available sources to keep, rounded up.
+`min_models_keep` sets the minimum. With the defaults (`0.5` and `1`), the
+first-stage average below keeps two of the three models when all are available.
+The final fit averages that forecast with `mpr`.
+
+```python
+import forecast_evaluation as fe
+
+from forecast_combo import ComboSpec, ForecastCombo, TrimSpec
+
+forecast_data = fe.ForecastData(load_fer=True)
+
+model_average = ComboSpec(
+    name="model_average",
+    sources=["baseline ar(p) model", "baseline random walk model", "bvar unconditional"],
+    trim=TrimSpec(),
+)
+combo = ForecastCombo(forecast_data)
+combo.fit(
+    sources=[model_average, "mpr"],
+    variables=["gdpkp"],
+    training_start="2022-01-01",
+)
+print(combo.trimming.head())
+```
+
+`fit()` prints the latest selection and each source's keep rate by variable and
+horizon. `combo.trimming` records the MSE, rank and `kept` flag for each source
+it ranks. `combo.weights` contains weights only for the sources kept in each fit.

@@ -18,14 +18,13 @@ git remote add upstream https://github.com/bank-of-england/forecast-combo.git
 Install the package with development dependencies in editable mode:
 
 ```bash
-pip install -e ".[dev,docs]"
+pip install -e ".[dev]"
 ```
 
-Install the pre-commit hooks:
+Install both the `pre-commit` and `commit-msg` Git hooks:
 
 ```bash
 pre-commit install
-pre-commit install --hook-type commit-msg
 ```
 
 The hooks run:
@@ -38,7 +37,7 @@ The hooks run:
 - A Zensical documentation build
 - The full pytest suite
 
-To run the same checks without making a commit:
+To run the file checks without making a commit:
 
 ```bash
 pre-commit run --all-files
@@ -81,7 +80,7 @@ Then open a pull request to the `dev` branch of the main repository.
 
 Opening a pull request to `dev` starts two workflows:
 
-- **Package quality** builds the package and checks the code, documentation, and tests; it must pass before the pull request can merge.
+- **Package quality** checks each non-merge commit message in the pull request, builds the package, and checks the code, documentation, and tests. It must pass before the pull request can merge.
 - **Ecosystem** checks compatibility with the OPERA ecosystem packages; this check is optional.
 
 ## For maintainers
@@ -114,7 +113,7 @@ To retry documentation for an existing release, run `deploy-docs.yml` manually f
 ------ Installation
 -> fork and clone the repository
 -> add the main repository as upstream
--> pip install -e ".[dev,docs]"
+-> pip install -e ".[dev]"
 -> pre-commit install
 
 ------ Development
@@ -138,7 +137,7 @@ To retry documentation for an existing release, run `deploy-docs.yml` manually f
 
 ### Workflow summaries
 
-- **Package quality** checks pull requests to `main` or `dev` by building the package, checking the code and documentation, and running the tests.
+- **Package quality** checks commit messages, the package build, code, documentation, and tests on pull requests to `main` or `dev`.
 - **Ecosystem** runs the OPERA ecosystem contract and pipeline tests for pull requests to `main` or `dev`, except Release Please pull requests.
 - **Release Please** runs after changes reach `main`, then opens or updates the release pull request and enables auto-merge when appropriate.
 - **Publish to PyPI** builds and publishes the package after a release, then starts the ecosystem pin update.

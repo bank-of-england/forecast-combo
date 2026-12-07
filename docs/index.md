@@ -21,7 +21,7 @@ forecasts and evaluation.
 - **Rolling windows and discounting** — estimate weights with a trailing window and exponential discount factors
 - **Hierarchical combinations** — pass intermediate combinations into later stages
 - **Period filtering** — exclude selected periods, such as the COVID pandemic, from training
-- **Trimming** — drop the worst models by MSE rank in the first stage of a hierarchical combination
+- **Trimming** — keep the sources with the lowest mean squared error
 - **Interactive dashboards** — inspect combination weights with Shiny and forecast evaluation dashboards
 - **Visualisations** — compare weights with line plots, heatmaps, and bar charts
 

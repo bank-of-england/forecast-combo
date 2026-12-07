@@ -283,6 +283,7 @@ def test_validate_spec_graph_rejects_invalid_roots():
         ({"automatic_labelling": "yes"}, TypeError, "automatic_labelling must be a bool"),
         ({"allow_partial_sources": None}, TypeError, "allow_partial_sources must be a bool"),
         ({"print_warning": "no"}, TypeError, "print_warning must be a bool"),
+        ({"trim": True}, TypeError, "trim must be a TrimSpec or None"),
         ({"metric": None}, TypeError, "metric must be a string"),
     ],
 )

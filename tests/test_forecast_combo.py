@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forecast_combo import ComboSpec, ForecastCombo
+from forecast_combo import ComboSpec, ForecastCombo, TrimSpec
 
 forecast_combo_module = importlib.import_module("forecast_combo.forecast_combo")
 
@@ -1098,9 +1098,10 @@ def test_fit_with_combo_spec_ignores_outer_options(fer_data):
         training_start=vintage,
     )
 
-    combo.fit(sources=spec, variables=["gdpkp"], method="not-a-method")
+    combo.fit(sources=spec, variables=["gdpkp"], method="not-a-method", trim=TrimSpec())
 
     assert "single_combo" in combo.forecast_data.forecasts["source"].unique()
+    assert combo.trimming.empty
 
 
 def test_fit_with_mixed_combo_spec_validates_outer_options(fer_data):

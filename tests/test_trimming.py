@@ -1,3 +1,4 @@
+import forecast_evaluation as fe
 import numpy as np
 import pandas as pd
 import pytest
@@ -149,21 +150,64 @@ def test_estimation_loop_does_not_trim_by_default():
     assert trimming == []
 
 
-@pytest.mark.parametrize(
-    "spec_factory, match",
-    [
-        (lambda: ComboSpec("root", ["a", "b"], trim=TrimSpec()), "final stage"),
-        (
-            lambda: ComboSpec("root", [ComboSpec("mid", [ComboSpec("leaf", ["a", "b"])], trim=TrimSpec()), "c"]),
-            "not a first-stage node",
-        ),
-    ],
-)
-def test_trim_rejected_outside_first_stage(fer_data, spec_factory, match):
-    combo = ForecastCombo(fer_data)
+@pytest.fixture
+def combo_with_benchmark():
+    dates = pd.date_range("2020-03-31", periods=4, freq="QE")
+    outturns = pd.DataFrame(
+        {"date": dates, "variable": "x", "frequency": "Q", "metric": "levels", "value": [1, 2, 3, 4]}
+    )
+    forecasts = pd.concat(
+        [
+            outturns.assign(source=name, vintage_date=dates, forecast_horizon=0, value=outturns["value"] + bias)
+            for name, bias in [("a", 2.0), ("b", 4.0), ("benchmark", 0.0)]
+        ],
+        ignore_index=True,
+    )
+    data = fe.ForecastData(
+        outturns_data=outturns.assign(vintage_date=dates + pd.offsets.QuarterEnd()), forecasts_data=forecasts
+    )
+    return ForecastCombo(data)
 
-    with pytest.raises(ValueError, match=match):
-        combo.fit(sources=spec_factory(), variables=["gdpkp"])
+
+def test_fit_trims_a_list_of_names(combo_with_benchmark):
+    combo = combo_with_benchmark
+    options = dict(sources=["a", "b"], variables=["x"], metric="levels", automatic_labelling=True)
+    combo.fit(**options)
+    combo.fit(**options, trim=TrimSpec())
+
+    forecasts = combo.forecast_data.forecasts
+    latest = forecasts[forecasts["vintage_date"] == forecasts["vintage_date"].max()]
+    values = latest.loc[(latest["source"] == "average") & (latest["metric"] == "levels"), "value"]
+    assert sorted(values) == [6.0, 7.0]
+    audit = combo.trimming[combo.trimming["vintage_date"] == combo.trimming["vintage_date"].max()]
+    assert audit.set_index("model")["kept"].to_dict() == {"a": True, "b": False}
+
+
+@pytest.mark.parametrize("form", ["nested", "mixed-list", "legacy-ordered"])
+def test_parent_can_trim_a_child_combination_as_one_source(combo_with_benchmark, form):
+    combo = combo_with_benchmark
+    child = ComboSpec("child", ["a", "b"], metric="levels")
+    sources = ["child" if form == "legacy-ordered" else child, "benchmark"]
+    parent = ComboSpec("parent", sources, metric="levels", trim=TrimSpec())
+
+    if form == "legacy-ordered":
+        with pytest.warns(DeprecationWarning, match="fit_hierarchical"):
+            combo.fit_hierarchical([child, parent], variables=["x"])
+    elif form == "mixed-list":
+        combo.fit(sources=sources, variables=["x"], metric="levels", label="parent", trim=TrimSpec())
+    else:
+        combo.fit(sources=parent, variables=["x"], trim=TrimSpec(keep_pct=1.0))
+
+    forecasts = combo.forecast_data.forecasts
+    last_vintage = forecasts["vintage_date"].max()
+    latest = forecasts[(forecasts["vintage_date"] == last_vintage) & (forecasts["metric"] == "levels")].set_index(
+        "source"
+    )
+    audit = combo.trimming[combo.trimming["vintage_date"] == last_vintage].set_index("model")
+    assert set(combo.trimming["combo_label"]) == {"parent"}
+    assert audit["kept"].to_dict() == {latest.at["child", "unique_id"]: False, "benchmark": True}
+    assert latest.at["child", "value"] == 7.0
+    assert latest.at["parent", "value"] == 4.0
 
 
 @pytest.mark.parametrize("value", [True, "yes", 0.5])

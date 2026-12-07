@@ -110,6 +110,12 @@ def _validate_bool(value, name: str) -> None:
         raise TypeError(f"{name} must be a bool, got {type(value).__name__}")
 
 
+def _validate_trim(trim: TrimSpec | None, name: str = "trim") -> None:
+    """Check an optional trimming rule."""
+    if trim is not None and not isinstance(trim, TrimSpec):
+        raise TypeError(f"{name} must be a TrimSpec or None, got {type(trim).__name__}")
+
+
 def _validate_label(label: str | None) -> None:
     """Check an optional combination label."""
     if label is None:
@@ -214,12 +220,8 @@ class ComboSpec:
     print_warning : bool
         Whether to surface warnings during fitting. Defaults to ``True``.
     trim : TrimSpec | None
-        Trim the worst models before combining. For each variable, horizon and
-        estimation vintage, models are ranked by (windowed, discounted) MSE
-        and only the best ``min(M, max(min_models_keep, ceil(keep_pct * M)))``
-        are kept, as set by the :class:`TrimSpec`. Only allowed on
-        first-stage nodes: every source must be a raw model and the node must
-        feed a later stage. Defaults to ``None`` (no trimming).
+        Keep the sources with the lowest training mean squared error (MSE) for
+        each variable, horizon and vintage. ``None`` keeps all available sources.
 
     Examples
     --------
@@ -395,20 +397,7 @@ def _validate_combo_spec(spec: ComboSpec) -> None:
         raise TypeError("period_filter must be a string or a list-like collection of periods")
     _validate_bool(spec.allow_partial_sources, "allow_partial_sources")
     _validate_bool(spec.print_warning, "print_warning")
-    if spec.trim is not None and not isinstance(spec.trim, TrimSpec):
-        raise TypeError(f"ComboSpec '{spec.name}' trim must be a TrimSpec or None, got {type(spec.trim).__name__}")
-
-
-def _validate_trim_nodes(nodes: "list[ComboSpec]", parentless: "list[ComboSpec]") -> None:
-    """Allow ``trim`` only on first-stage nodes that feed a later stage."""
-    parentless_ids = {id(node) for node in parentless}
-    for node in nodes:
-        if node.trim is None:
-            continue
-        if id(node) in parentless_ids:
-            raise ValueError(f"ComboSpec '{node.name}' sets trim but is the final stage; trimming needs a parent.")
-        if any(isinstance(source, ComboSpec) for source in node.sources):
-            raise ValueError(f"ComboSpec '{node.name}' sets trim but is not a first-stage node.")
+    _validate_trim(spec.trim, f"ComboSpec '{spec.name}' trim")
 
 
 class ForecastCombo:
@@ -474,7 +463,7 @@ class ForecastCombo:
         allow_partial_sources: bool = True,
         print_warning: bool = True,
         *,
-        _trim: "TrimSpec | None" = None,
+        trim: TrimSpec | None = None,
     ) -> "ForecastCombo":
         """Fit one or more forecast combinations.
 
@@ -517,9 +506,9 @@ class ForecastCombo:
             variable and horizon. Defaults to ``True``.
         print_warning : bool
             Whether to display fitting warnings. Defaults to ``True``.
-        _trim : TrimSpec | None
-            Internal: MSE-rank trimming applied to this fit, set from
-            ``ComboSpec.trim`` when fitting a hierarchy. Do not pass directly.
+        trim : TrimSpec | None
+            Keep the sources with the lowest training MSE. ``None`` keeps all
+            available sources. A single ``ComboSpec`` uses its own ``trim`` setting.
 
         Returns
         -------
@@ -558,6 +547,7 @@ class ForecastCombo:
             automatic_labelling=automatic_labelling,
             allow_partial_sources=allow_partial_sources,
             print_warning=print_warning,
+            trim=trim,
         )
 
         # Handle a list that mixes source names and nested specifications.
@@ -581,6 +571,7 @@ class ForecastCombo:
                 automatic_labelling=automatic_labelling,
                 allow_partial_sources=allow_partial_sources,
                 print_warning=print_warning,
+                trim=trim,
             )
 
         # Validate a plain list of source names.
@@ -741,7 +732,7 @@ class ForecastCombo:
             allow_partial_sources=allow_partial_sources,
             print_warning=print_warning,
             label=label,
-            trim=_trim,
+            trim=trim,
         )
         # Store the combined forecasts from this fit.
         self._combined_forecasts = pd.DataFrame(list_combined_forecasts)
@@ -767,7 +758,7 @@ class ForecastCombo:
             discount_param=discount_param,
             training_start=training_start,
             training_end=training_end,
-            trim=_trim,
+            trim=trim,
         )
         combo_label = label if label is not None else _default_combo_label(config)
 
@@ -786,6 +777,8 @@ class ForecastCombo:
             "estimation_window_size": window_size,
             "period_filter": _period_filter_label(period_filter),
         }
+        if trim is not None:
+            combo_metadata["trim"] = str(trim)
 
         # Add metadata to the weights table.
         df_weights = pd.DataFrame(list_weights)
@@ -885,6 +878,7 @@ class ForecastCombo:
         automatic_labelling,
         allow_partial_sources,
         print_warning,
+        trim: TrimSpec | None,
     ) -> None:
         """Check fit options before changing forecast data."""
         methods = [method] if isinstance(method, str) else method
@@ -916,6 +910,7 @@ class ForecastCombo:
         _validate_bool(automatic_labelling, "automatic_labelling")
         _validate_bool(allow_partial_sources, "allow_partial_sources")
         _validate_bool(print_warning, "print_warning")
+        _validate_trim(trim)
 
     # ------------------------------------------------------------------
     # Internal helpers for ComboSpec-based fitting
@@ -937,7 +932,7 @@ class ForecastCombo:
             label=spec.name,
             allow_partial_sources=spec.allow_partial_sources,
             print_warning=spec.print_warning,
-            _trim=spec.trim,
+            trim=spec.trim,
         )
         self._register_combo_unique_id(spec.name)
 
@@ -988,7 +983,6 @@ class ForecastCombo:
         """Fit a root specification and all of its dependencies."""
         raw_sources = set(self.forecast_data.forecasts["unique_id"].unique())
         nodes = spec.flatten_and_validate(raw_sources=raw_sources)
-        _validate_trim_nodes(nodes, parentless=[spec])
         with self._atomic_hierarchical_fit():
             for node in nodes:
                 self._fit_single_spec(node, variables)
@@ -1011,14 +1005,13 @@ class ForecastCombo:
         automatic_labelling: bool = False,
         allow_partial_sources: bool = True,
         print_warning: bool = True,
+        trim: TrimSpec | None = None,
     ) -> "ForecastCombo":
         """Fit nested specifications and a mixed top-level source list."""
         # Validate the graph once so shared children receive one fit.
         raw_sources = set(self.forecast_data.forecasts["unique_id"].unique())
         spec_roots = [src for src in sources if isinstance(src, ComboSpec)]
         nodes = validate_spec_graph(spec_roots, raw_sources=raw_sources)
-        # The top-level fit is the parent of every root specification.
-        _validate_trim_nodes(nodes, parentless=[])
         with self._atomic_hierarchical_fit():
             for node in nodes:
                 self._fit_single_spec(node, variables)
@@ -1042,6 +1035,7 @@ class ForecastCombo:
                 automatic_labelling=automatic_labelling,
                 allow_partial_sources=allow_partial_sources,
                 print_warning=print_warning,
+                trim=trim,
             )
 
     def fit_hierarchical(
@@ -1088,8 +1082,6 @@ class ForecastCombo:
         if not isinstance(variables, list) or not all(isinstance(variable, str) for variable in variables):
             raise TypeError("variables must be a list of strings")
         _validate_nonempty_unique(variables, "variables")
-        if any(spec.trim is not None for spec in specs):
-            raise ValueError("trim is not supported by fit_hierarchical(); pass a nested ComboSpec to fit() instead.")
 
         with self._atomic_hierarchical_fit():
             for spec in specs:
@@ -1249,8 +1241,7 @@ def _estimation_loop(
     allow_partial_sources : bool
         Whether to fit using only available sources.
     trim : TrimSpec | None
-        Keep only the best sources by MSE rank, as set by the ``TrimSpec``,
-        before fitting each combination.
+        Rule for selecting sources by training MSE.
 
     Returns
     -------

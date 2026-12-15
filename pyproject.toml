@@ -63,7 +63,7 @@ dev = [
     "pydoclint",
     "pytest",
     "pytest-xdist", # Run tests in parallel with pytest -n auto.
-    "pytest-cov",
+    "pytest-cov>=6.3",
     "ruff",
     "build",
     "syrupy",
@@ -110,6 +110,9 @@ exclude = [
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]  # Allow re-exports from package initialisers.
+
+[tool.pydoclint]
+exclude = '(^|[\\/])(\.git|\.tox|\.venv|venv|\.cache|build|dist|site|__pycache__)([\\/]|$)'
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

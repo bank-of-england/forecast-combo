@@ -47,19 +47,6 @@ jobs:
             pre-commit run conventional-pre-commit --hook-stage commit-msg --commit-msg-filename "$message_file"
           done
 
-      - name: Check PR commit messages
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          message_file="$RUNNER_TEMP/commit-message"
-          git rev-list --reverse --no-merges "$BASE_SHA..$HEAD_SHA" | while read -r sha; do
-            echo "Checking commit $sha"
-            git show -s --format=%B "$sha" > "$message_file"
-            pre-commit run --hook-stage commit-msg --commit-msg-filename "$message_file"
-          done
-
       - name: Build and inspect distribution
         run: |
           python -m build
